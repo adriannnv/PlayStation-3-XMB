@@ -1,0 +1,26 @@
+#!/usr/bin/env bash
+# Turns the wallpaper (Hidamari) on or off. Usage: xmb-wallpaper [toggle|on|off|status]
+set -euo pipefail
+APP=io.github.jeffshee.Hidamari
+
+running() { flatpak ps --columns=application 2>/dev/null | grep -qx "$APP"; }
+
+start() {
+  # Clear the NVIDIA offload variables so hybrid laptops render on the integrated GPU.
+  if command -v systemd-run >/dev/null; then
+    systemd-run --user --collect --quiet -E __NV_PRIME_RENDER_OFFLOAD= -E __GLX_VENDOR_LIBRARY_NAME= \
+      -- flatpak run "$APP" -b </dev/null >/dev/null 2>&1
+  else
+    env -u __NV_PRIME_RENDER_OFFLOAD -u __GLX_VENDOR_LIBRARY_NAME setsid -f flatpak run "$APP" -b </dev/null >/dev/null 2>&1
+  fi
+}
+
+stop() { flatpak kill "$APP" >/dev/null 2>&1 || true; }
+
+case "${1:-toggle}" in
+  on) running || start ;;
+  off) stop ;;
+  toggle) if running; then stop; else start; fi ;;
+  status) if running; then echo running; else echo stopped; fi ;;
+  *) echo "Usage: xmb-wallpaper [toggle|on|off|status]" >&2; exit 2 ;;
+esac

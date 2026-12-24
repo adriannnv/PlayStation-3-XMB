@@ -1,3 +1,61 @@
+# PS3 XMB wave as a live Linux wallpaper
+
+> **This is a fork of [linkev/PlayStation-3-XMB](https://github.com/linkev/PlayStation-3-XMB).** The wave, the sparkles and the reverse engineering are linkev's work. This fork makes it run as a live desktop wallpaper that you control from the keyboard.
+
+## What I changed
+
+- **Wallpaper mode:** open the page with `?clean=1` at the end of the path to index.html to hide the slider panels.
+- **FPS limit:** wallpaper mode runs at 30 FPS. Use `?fps=N` to choose another limit.
+- **Live keyboard control:** change the theme, speed, colors, wave and sparkles while the wallpaper runs. Your settings are kept after a restart.
+- **Installer for GNOME:** sets up [Hidamari](https://github.com/jeffshee/hidamari), login autostart and the shortcuts.
+
+Without `?clean=1`, the page works like the original. The new files are in [`linux-wallpaper`](linux-wallpaper), plus `ps3xmbwave/live-control.js`.
+
+## Install
+
+You need GNOME, Python 3.9 or newer, `notify-send` and Hidamari. Made and tested on Ubuntu 24.04 (GNOME 46, X11).
+
+1. Install Hidamari, open it once, then close it:
+   ```bash
+   flatpak install flathub io.github.jeffshee.Hidamari
+   flatpak run io.github.jeffshee.Hidamari
+   ```
+2. Clone this repo somewhere permanent and run the installer:
+   ```bash
+   git clone https://github.com/adriannnv/PlayStation-3-XMB.git ~/Wallpapers/PlayStation-3-XMB
+   ~/Wallpapers/PlayStation-3-XMB/linux-wallpaper/install.sh
+   ```
+
+The wallpaper runs from the cloned folder, so if you move it, run `install.sh` again. To remove everything, run `linux-wallpaper/uninstall.sh`.
+
+## Shortcuts
+
+| Keys | Action |
+|---|---|
+| `Super+Ctrl+Down` / `Up` | Choose the next or previous setting |
+| `Super+Ctrl+Right` / `Left` | Increase or decrease it |
+| `Super+Ctrl+Backspace` | Reset that setting |
+| `Super+Ctrl+Shift+Backspace` | Reset everything |
+| `Super+Shift+W` | Turn the wallpaper on or off |
+
+The installer skips any shortcut that one of your own custom shortcuts already uses.
+
+From a terminal (if `~/.local/bin` is on your `PATH`):
+
+```bash
+xmb-ctl list                 # all settings and their values
+xmb-ctl set theme 09_night   # 01_day to 12_night, or default
+xmb-ctl set speed 0.5
+```
+
+## How it works
+
+Global shortcuts run `xmb-ctl`, which writes `ps3xmbwave/live-settings.js`. The page reloads that small file twice a second and applies any changes, so it needs no web server.
+
+---
+
+*The original README:*
+
 # PlayStation 3 XMB Waves Recreation
 
 ## Click the image for a demo!

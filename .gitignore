@@ -67,4 +67,8 @@ logs
 
 # Temporary files
 tmp/
-temp/ 
+temp/
+
+# Written by linux-wallpaper/xmb-ctl
+ps3xmbwave/live-settings.js
+ps3xmbwave/live-settings.js.tmp

@@ -1,0 +1,148 @@
+#!/usr/bin/env python3
+"""Change the PS3 XMB wallpaper's settings while it runs.
+
+xmb-ctl next|prev          choose which setting the +/- keys change
+xmb-ctl up|down            change the chosen setting
+xmb-ctl reset|reset-all    put the chosen setting / everything back to default
+xmb-ctl set NAME VALUE     set one directly        xmb-ctl list   show all
+"""
+import fcntl, json, os, subprocess, sys
+
+# This script lives in <repo>/linux-wallpaper; install.sh links to it from ~/.local/bin.
+REPO = os.path.dirname(os.path.dirname(os.path.realpath(__file__)))
+PAGE = os.path.join(REPO, "ps3xmbwave")
+LIVE = os.path.join(PAGE, "live-settings.js")
+STATE = os.path.expanduser("~/.config/xmb-wallpaper/state.json")
+THEMES = ["default"] + [f"{m:02d}_{t}" for m in range(1, 13) for t in ("day", "night")]
+
+# name: (label, group, key in the page's settings, min, max, step, default)
+SETTINGS = {
+    "speed":            ("Speed", "speed", None, 0, 4, 0.25, 1),
+    "theme":            ("Background theme", "spline", "gradientPreset", None, None, None, "default"),
+    "brightness":       ("Wave brightness", "spline", "brightness", 0, 2, 0.1, 0.98),
+    "opacity":          ("Wave opacity", "spline", "opacity", 0, 1, 0.1, 0.7),
+    "height":           ("Wave height", "spline", "waveHeightScale", 0, 1, 0.05, 0.5),
+    "thickness":        ("Ribbon thickness", "spline", "bandAmplitude", 0, 0.6, 0.04, 0.2),
+    "ripples":          ("Ripples", "spline", "perturbation", 0, 0.3, 0.02, 0.0998587),
+    "sparkles":         ("Sparkle count", "particles", "count", 10, 4000, 250, 2000),
+    "sparkle-opacity":  ("Sparkle opacity", "particles", "opacity", 0, 1, 0.1, 0.75),
+    "sparkle-size":     ("Sparkle size", "particles", "sizeBase", 1, 12, 0.5, 2.6),
+    "red":              ("Background red", "spline", "colorR", 0, 255, 15, 37),
+    "green":            ("Background green", "spline", "colorG", 0, 255, 15, 89),
+    "blue":             ("Background blue", "spline", "colorB", 0, 255, 15, 179),
+}
+NAMES = list(SETTINGS)
+
+
+def write(path, text):
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    tmp = path + ".tmp"
+    with open(tmp, "w") as f:
+        f.write(text)
+    os.replace(tmp, path)
+
+
+def load():
+    try:
+        with open(STATE) as f:
+            st = json.load(f)
+    except (OSError, ValueError):
+        st = {}
+    values = {k: v for k, v in st.get("values", {}).items() if k in SETTINGS}
+    sel = st.get("selected")
+    return {"selected": sel if sel in SETTINGS else NAMES[0], "values": values, "notify": st.get("notify", 0)}
+
+
+def value(st, name):
+    return st["values"].get(name, SETTINGS[name][6])
+
+
+def save(st):
+    out = {"speed": 1, "spline": {}, "particles": {}}
+    for name, v in st["values"].items():
+        _, group, key, *_ = SETTINGS[name]
+        if group == "speed":
+            out["speed"] = v
+        else:
+            out[group][key] = v
+    write(LIVE, "window.XMB_LIVE = " + json.dumps(out) + ";\n")
+    write(STATE, json.dumps(st, indent=1))
+
+
+def set_value(st, name, v):
+    _, _, _, lo, hi, _, default = SETTINGS[name]
+    if name == "theme":
+        if v not in THEMES:
+            sys.exit("Themes: " + ", ".join(THEMES))
+    else:
+        v = min(hi, max(lo, round(float(v), 4)))
+        if isinstance(default, int) and name != "speed":
+            v = int(v)
+    if v == default:
+        st["values"].pop(name, None)
+    else:
+        st["values"][name] = v
+
+
+def change(st, direction):
+    name = st["selected"]
+    if name == "theme":
+        set_value(st, name, THEMES[(THEMES.index(value(st, name)) + direction) % len(THEMES)])
+    else:
+        set_value(st, name, value(st, name) + direction * SETTINGS[name][5])
+
+
+def notify(st, title=None):
+    name = st["selected"]
+    label, _, _, lo, hi, _, _ = SETTINGS[name]
+    v = value(st, name)
+    cmd = ["notify-send", "-a", "XMB Wallpaper", "-e", "-t", "1500", "-p"]
+    if st["notify"]:
+        cmd += ["-r", str(st["notify"])]
+    if name == "theme":
+        body = "Original (blue)" if v == "default" else v.replace("_", " ")
+    else:
+        filled = round((v - lo) / (hi - lo) * 20)
+        body = "█" * filled + "░" * (20 - filled) + f"  {v:g}"
+        if name in ("red", "green", "blue") and value(st, "theme") != "default":
+            body += "\nOnly shows with the original theme"
+    try:
+        r = subprocess.run(cmd + [title or label, body], capture_output=True, text=True, timeout=3)
+        st["notify"] = int(r.stdout.strip() or 0)
+    except (OSError, ValueError, subprocess.TimeoutExpired):
+        pass
+
+
+def main():
+    args = sys.argv[1:]
+    cmd = args[0] if args else ""
+    os.makedirs(os.path.dirname(STATE), exist_ok=True)
+    with open(STATE + ".lock", "w") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        st = load()
+        title = None
+        if cmd in ("next", "prev"):
+            st["selected"] = NAMES[(NAMES.index(st["selected"]) + (1 if cmd == "next" else -1)) % len(NAMES)]
+        elif cmd in ("up", "down"):
+            change(st, 1 if cmd == "up" else -1)
+        elif cmd == "reset":
+            st["values"].pop(st["selected"], None)
+        elif cmd == "reset-all":
+            st["values"] = {}
+            title = "All wallpaper settings reset"
+        elif cmd == "set" and len(args) == 3 and args[1] in SETTINGS:
+            set_value(st, args[1], args[2])
+            save(st)
+            return
+        elif cmd == "list":
+            for n in NAMES:
+                print(f"{'>' if n == st['selected'] else ' '} {n:16} {value(st, n)}")
+            return
+        else:
+            sys.exit(__doc__.strip())
+        save(st)
+        notify(st, title)
+        write(STATE, json.dumps(st, indent=1))
+
+
+main()

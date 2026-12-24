@@ -5,6 +5,12 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>PlayStation 3 XMB Recreation</title>
   <link rel="stylesheet" href="styles.css">
+  <script>
+    // ?clean=1 is wallpaper mode: no panels, limited FPS, live control (see ../linux-wallpaper).
+    window.XMB_PARAMS = new URLSearchParams(location.search);
+    window.XMB_WALLPAPER = window.XMB_PARAMS.get('clean') === '1';
+    if (window.XMB_WALLPAPER) document.documentElement.classList.add('wallpaper');
+  </script>
 </head>
 <body>
   <canvas id="wave-canvas"></canvas>
@@ -14,6 +20,7 @@
   <script src="spline-settings.js"></script>
   <script src="particles-settings.js"></script>
   <script src="settings-panels.js"></script>
+  <script src="live-control.js"></script>
   <script src="spline-reverse.js"></script>
   <script src="spline.js"></script>
   <script src="particles.js"></script>
@@ -67,6 +74,10 @@
       const splineLayer = window.createSplineLayer(gl, canvas);
       const particlesLayer = window.createParticlesLayer(gl, canvas);
 
+      // ?fps=N limits the frame rate. Wallpaper mode defaults to 30 to save power, otherwise there is no limit.
+      const maxFps = Number(window.XMB_PARAMS.get('fps')) || (window.XMB_WALLPAPER ? 30 : 0);
+      const frameIntervalMs = maxFps > 0 ? 1000 / maxFps : 0;
+      let nextFrameMs = performance.now();
       let prevFrameMs = performance.now();
       let splineTimeSec = 0;
       let particlesTimeSec = Math.random() * 1000;
@@ -75,12 +86,21 @@
         const dtSec = Math.max(0, (nowMs - prevFrameMs) / 1000);
         prevFrameMs = nowMs;
 
-        splineTimeSec += dtSec;
-        particlesTimeSec += dtSec;
+        splineTimeSec += dtSec * window.XMB_SPEED;
+        particlesTimeSec += dtSec * window.XMB_SPEED;
 
         splineLayer.render(splineTimeSec);
         particlesLayer.render(particlesTimeSec);
-        requestAnimationFrame(frame);
+
+        if (!frameIntervalMs) {
+          requestAnimationFrame(frame);
+          return;
+        }
+
+        // Sleep until the next frame is due instead of waking on every screen refresh
+        const doneMs = performance.now();
+        nextFrameMs = Math.max(nextFrameMs + frameIntervalMs, doneMs);
+        setTimeout(() => requestAnimationFrame(frame), nextFrameMs - doneMs);
       }
 
       requestAnimationFrame(frame);
